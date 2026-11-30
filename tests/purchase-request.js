@@ -131,6 +131,7 @@ test('reported payload creates successfully without fixed-name or manager accoun
   t.mock.method(User, 'find', () => { throw new Error('Unexpected account lookup'); });
   mockNeonAdminExists(t);
   t.mock.method(require('../models/DocumentCounter'), 'findOneAndUpdate', async () => ({ seq: 7 }));
+  t.mock.method(require('../services/purchaseRequestNotificationService'), 'notifySubmitted', async () => null);
   t.mock.method(PurchaseRequest.prototype, 'save', async function() { await this.validate(); return this; });
   const body = { managerName: 'กชลี สุริยะกำพล', documentDate: '2026-11-25', purchaseReason: 'Lost', otherReason: '', assetCode: '32456', urgency: 'Medium', requiredDate: '2026-12-01', items: [{ quantity: 1, description: 'เมาส์', unitPrice: 333, note: '' }] };
   let code, result;

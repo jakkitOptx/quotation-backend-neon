@@ -92,6 +92,20 @@ Admin after final QT approval: `{"status":"Approved"}`. This records the admin s
 400: invalid data or missing/invalid QT flow; 401/403: authentication or action denied; 404: missing/inaccessible request; 409: concurrent modification or request already closed. Creation no longer returns 409 for missing/duplicate display-name accounts.
 Concurrent approval writes use Mongoose optimistic concurrency; reload after 409.
 
-This module reuses the requester's QT flow configuration and has its own purchase-request approval records. QT approval endpoints and email notifications remain specific to quotations; purchase-request email delivery and PDF export are not included.
+This module reuses the requester's QT flow configuration and has its own purchase-request approval records. QT approval endpoints remain specific to quotations; PDF export is done by the frontend.
 
-Verification: `node --test tests/purchase-request.js` (offline validation and flow/action tests).
+## Notifications
+
+Same channels as QT approvals: a bell `Notification` (`module: "purchase_request"`, `entityId` = request `_id`, `link: "/purchase-requests/:id"`), a socket push to room `neonworks:<email>` / `optx:<email>`, and email.
+
+| When | Recipient | Event | Email |
+| --- | --- | --- | --- |
+| Create, or edit of a `Rejected` request (resubmit) | Current approver (first `Pending` step) | `request_pending` | Yes |
+| Approve with a next step | Next approver | `request_pending` | Yes |
+| Admin completes | Creator | `request_completed` | No |
+| Reject | Creator, with the reason | `request_rejected` | No |
+| Cancel | Nobody; open `request_pending` bells for the request are marked read | | |
+
+After acting, the actor's own `request_pending` bell for that request is marked read. Recipients are the step `approver` email; steps bound by `userId` (Natorn, NEONWORKS admin) use that account's `username`. Email links use `FRONTEND_URL_NEON` / `FRONTEND_URL_OPTX` by the request `company`. Notification, socket or SMTP failures are logged and never fail the API call.
+
+Verification: `node --test tests/purchase-request.js tests/purchase-request-notification.js tests/document-number.js`.

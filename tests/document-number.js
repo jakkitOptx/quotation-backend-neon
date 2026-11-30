@@ -87,6 +87,7 @@ const validBody = {
 test('create assigns SR number from documentDate and ignores client-sent documentNo', async t => {
   mockCounter(t);
   t.mock.method(PurchaseRequest.prototype, 'save', async function() { return this; });
+  t.mock.method(require('../services/purchaseRequestNotificationService'), 'notifySubmitted', async () => null);
   const { create } = loadController();
   const res = fakeRes();
   await create({ user, body: { ...validBody, documentNo: 'SR-1999-999' } }, res);
@@ -100,6 +101,7 @@ test('create assigns SR number from documentDate and ignores client-sent documen
 test('invalid request returns 400 and does not use up a number', async t => {
   const rows = mockCounter(t);
   t.mock.method(PurchaseRequest.prototype, 'save', async function() { return this; });
+  t.mock.method(require('../services/purchaseRequestNotificationService'), 'notifySubmitted', async () => null);
   const { create } = loadController();
   const res = fakeRes();
   await create({ user, body: { ...validBody, items: [] } }, res);
