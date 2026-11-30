@@ -1,5 +1,6 @@
 const mongoose = require('mongoose');
 const PurchaseRequest = require('../models/PurchaseRequest');
+const { nextPurchaseRequestNo } = require('../utils/documentNumber');
 const { buildFlow, applyAction, applyEdit, applyCancel, mapItems, fullName, accessFilter } = require('../services/purchaseRequestService');
 const handle = fn => async (req, res) => {
   try { await fn(req, res); } catch (error) {
@@ -27,6 +28,9 @@ exports.create = handle(async (req, res) => {
     items: mapItems(body.items),
     ...flow,
   });
+  // Validate first so a bad request does not use up a running number.
+  await doc.validate();
+  doc.documentNo = await nextPurchaseRequestNo(doc.documentDate);
   await doc.save();
   res.status(201).json(doc);
 });

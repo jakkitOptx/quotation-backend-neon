@@ -43,6 +43,8 @@ NEONWORKS (always three steps at most):
 2. `approver`: always `natorn@neonworks.co.th`, bound to that account's `userId` (looked up by username when the request is created; 400 if the account does not exist). `level` is Natorn's QT level when he is in the flow.
 3. `admin`: Sureerat, bound by `userId` as described below.
 
+`documentNo` is the running document number for the PDF, `SR-yyyy-###` (e.g. `SR-2026-001`). The server assigns it on create from an atomic counter (`documentcounters` collection, one row per year such as `SR-2026`); `yyyy` is the AD year of `documentDate` in Asia/Bangkok and the number restarts at 001 each year. It cannot be set by the client and does not change on edit, resubmit or cancel. Numbers are not reused, so a failed save after numbering or a cancelled request leaves a gap. Requests created before this field existed get numbers from `node scripts/backfillPurchaseRequestDocumentNo.js --apply` (dry run without `--apply`).
+
 Response fields for printing: `preparedBy`, `managerName`, `finalApproverName`, `adminName`. These labels do not override QT approver assignment. `approvalSteps` may have more than three entries depending on the QT flow. Its `name` is the flow email for QT steps; the admin name is uppercase. QT steps contain `approver` and `level`; `userId` is optional and is retained for old records. Changes to flow configuration do not rewrite existing requests.
 
 Company is read from the authenticated creator, not the request body. `OPTX`/`OPTXFI` map to `OPTX`; `NEON`/`NEONWORKS` map to `NEONWORKS` (case-insensitive). For older accounts without a recognized company, an `@optx.` or `@optxfi.` username domain selects OPTX; otherwise NEONWORKS. The resolved `company` is saved on new requests.

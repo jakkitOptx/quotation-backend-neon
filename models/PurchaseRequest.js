@@ -14,6 +14,8 @@ const stepSchema = new mongoose.Schema({
 }, { _id: false });
 
 const schema = new mongoose.Schema({
+  // Running number SR-yyyy-### assigned once on create; never edited.
+  documentNo: { type: String, trim: true },
   createdByUser: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
   preparedBy: { type: String, required: true },
   company: { type: String, enum: ['OPTX', 'NEONWORKS'] },
@@ -54,6 +56,7 @@ schema.pre('validate', function(next) {
   if (!this.items?.length) this.invalidate('items', 'At least one item is required');
   next();
 });
+schema.index({ documentNo: 1 }, { unique: true, partialFilterExpression: { documentNo: { $type: 'string' } } });
 schema.index({ createdByUser: 1, createdAt: -1 });
 schema.index({ 'approvalSteps.userId': 1, status: 1 });
 schema.index({ 'approvalSteps.approver': 1, status: 1 });
