@@ -2,9 +2,11 @@
 const express = require('express');
 const router = express.Router();
 const authController = require('../controllers/authController');
+const authMiddleware = require('../middlewares/authMiddleware');
+const requireAdmin = require('../middlewares/requireAdmin');
 
-// เส้นทางสำหรับลงทะเบียน
-router.post('/register', authController.register);
+// เส้นทางสำหรับลงทะเบียน (admin เท่านั้นที่เพิ่ม user ได้)
+router.post('/register', authMiddleware, requireAdmin, authController.register);
 
 // เส้นทางสำหรับเข้าสู่ระบบ
 router.post('/login', authController.login);
