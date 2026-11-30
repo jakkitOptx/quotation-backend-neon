@@ -1,5 +1,7 @@
 const mongoose = require('mongoose');
 const PurchaseRequest = require('../models/PurchaseRequest');
+const { nextPurchaseRequestNo } = require('../utils/documentNumber');
+const notifications = require('../services/purchaseRequestNotificationService');
 const { buildFlow, applyAction, applyEdit, applyCancel, mapItems, fullName, accessFilter } = require('../services/purchaseRequestService');
 const handle = fn => async (req, res) => {
   try { await fn(req, res); } catch (error) {
@@ -27,7 +29,11 @@ exports.create = handle(async (req, res) => {
     items: mapItems(body.items),
     ...flow,
   });
+  // Validate first so a bad request does not use up a running number.
+  await doc.validate();
+  doc.documentNo = await nextPurchaseRequestNo(doc.documentDate);
   await doc.save();
+  await notifications.notifySubmitted(doc, req.user);
   res.status(201).json(doc);
 });
 exports.list = handle(async (req, res) => {
@@ -45,17 +51,22 @@ exports.act = handle(async (req, res) => {
   const doc = await load(req);
   applyAction(doc, req.user, req.body);
   await doc.save();
+  await notifications.notifyActed(doc, req.user);
   res.json(doc);
 });
 exports.update = handle(async (req, res) => {
   const doc = await load(req);
+  const wasRejected = doc.status === 'Rejected';
   applyEdit(doc, req.user, req.body);
   await doc.save();
+  // Resubmitting a rejected request restarts approval, so the first approver is told again.
+  if (wasRejected) await notifications.notifySubmitted(doc, req.user);
   res.json(doc);
 });
 exports.cancel = handle(async (req, res) => {
   const doc = await load(req);
   applyCancel(doc, req.user);
   await doc.save();
+  await notifications.notifyCancelled(doc);
   res.json(doc);
 });

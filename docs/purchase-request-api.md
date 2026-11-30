@@ -43,6 +43,8 @@ NEONWORKS (always three steps at most):
 2. `approver`: always `natorn@neonworks.co.th`, bound to that account's `userId` (looked up by username when the request is created; 400 if the account does not exist). `level` is Natorn's QT level when he is in the flow.
 3. `admin`: Sureerat, bound by `userId` as described below.
 
+`documentNo` is the running document number for the PDF, `SR-yyyy-###` (e.g. `SR-2026-001`). The server assigns it on create from an atomic counter (`documentcounters` collection, one row per year such as `SR-2026`); `yyyy` is the AD year of `documentDate` in Asia/Bangkok and the number restarts at 001 each year. It cannot be set by the client and does not change on edit, resubmit or cancel. Numbers are not reused, so a failed save after numbering or a cancelled request leaves a gap. Requests created before this field existed get numbers from `node scripts/backfillPurchaseRequestDocumentNo.js --apply` (dry run without `--apply`).
+
 Response fields for printing: `preparedBy`, `managerName`, `finalApproverName`, `adminName`. These labels do not override QT approver assignment. `approvalSteps` may have more than three entries depending on the QT flow. Its `name` is the flow email for QT steps; the admin name is uppercase. QT steps contain `approver` and `level`; `userId` is optional and is retained for old records. Changes to flow configuration do not rewrite existing requests.
 
 Company is read from the authenticated creator, not the request body. `OPTX`/`OPTXFI` map to `OPTX`; `NEON`/`NEONWORKS` map to `NEONWORKS` (case-insensitive). For older accounts without a recognized company, an `@optx.` or `@optxfi.` username domain selects OPTX; otherwise NEONWORKS. The resolved `company` is saved on new requests.
@@ -90,6 +92,20 @@ Admin after final QT approval: `{"status":"Approved"}`. This records the admin s
 400: invalid data or missing/invalid QT flow; 401/403: authentication or action denied; 404: missing/inaccessible request; 409: concurrent modification or request already closed. Creation no longer returns 409 for missing/duplicate display-name accounts.
 Concurrent approval writes use Mongoose optimistic concurrency; reload after 409.
 
-This module reuses the requester's QT flow configuration and has its own purchase-request approval records. QT approval endpoints and email notifications remain specific to quotations; purchase-request email delivery and PDF export are not included.
+This module reuses the requester's QT flow configuration and has its own purchase-request approval records. QT approval endpoints remain specific to quotations; PDF export is done by the frontend.
 
-Verification: `node --test tests/purchase-request.js` (offline validation and flow/action tests).
+## Notifications
+
+Same channels as QT approvals: a bell `Notification` (`module: "purchase_request"`, `entityId` = request `_id`, `link: "/purchase-requests/:id"`), a socket push to room `neonworks:<email>` / `optx:<email>`, and email.
+
+| When | Recipient | Event | Email |
+| --- | --- | --- | --- |
+| Create, or edit of a `Rejected` request (resubmit) | Current approver (first `Pending` step) | `request_pending` | Yes |
+| Approve with a next step | Next approver | `request_pending` | Yes |
+| Admin completes | Creator | `request_completed` | No |
+| Reject | Creator, with the reason | `request_rejected` | No |
+| Cancel | Nobody; open `request_pending` bells for the request are marked read | | |
+
+After acting, the actor's own `request_pending` bell for that request is marked read. Recipients are the step `approver` email; steps bound by `userId` (Natorn, NEONWORKS admin) use that account's `username`. Email links use `FRONTEND_URL_NEON` / `FRONTEND_URL_OPTX` by the request `company`. Notification, socket or SMTP failures are logged and never fail the API call.
+
+Verification: `node --test tests/purchase-request.js tests/purchase-request-notification.js tests/document-number.js`.
