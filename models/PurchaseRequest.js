@@ -11,6 +11,8 @@ const stepSchema = new mongoose.Schema({
   actedAt: Date,
   actedBy: String,
   reason: String,
+  // True when the creator's own step was signed automatically on submit.
+  autoSigned: Boolean,
 }, { _id: false });
 
 const schema = new mongoose.Schema({

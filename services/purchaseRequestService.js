@@ -46,7 +46,6 @@ async function buildNeonQtSteps(hierarchy) {
 }
 
 async function buildFlow(user, managerName) {
-  if (typeof managerName !== 'string' || !managerName.trim()) fail('managerName is required');
   const flow = user.flow && await ApproveFlow.findById(user.flow);
   if (!flow) fail('QT approval flow is not configured for this user');
   // Names on the form are labels. Actual assignees come from the QT flow,
@@ -74,16 +73,38 @@ async function buildFlow(user, managerName) {
     adminAssignment = { userId: adminUserId };
     qtSteps = await buildNeonQtSteps(hierarchy);
   }
+  // A supervisor name is only printed when there is a supervisor step
+  // (e.g. level 4 team leads whose QT flow starts at Natorn have none).
+  const hasManagerStep = qtSteps.some(step => step.role === 'manager');
+  const cleanManagerName = typeof managerName === 'string' ? managerName.trim() : '';
+  if (hasManagerStep && !cleanManagerName) fail('managerName is required');
+  const approvalSteps = [...qtSteps, {
+    role: 'admin', name: adminName, ...adminAssignment, status: 'Pending',
+  }];
   return {
     company,
-    managerName: managerName.trim(),
+    managerName: cleanManagerName,
     finalApproverName,
     adminName,
     approvalFlowId: flow._id,
-    approvalSteps: [...qtSteps, {
-      role: 'admin', name: adminName, ...adminAssignment, status: 'Pending',
-    }],
+    approvalSteps,
+    status: signCreatorSteps(approvalSteps, user),
   };
+}
+
+// The creator signs their own manager/approver step on submit (e.g. Natorn opening a
+// request goes straight to admin). The admin step is never skipped. Returns the request status.
+function signCreatorSteps(steps, user) {
+  const now = new Date();
+  for (const step of steps) {
+    if (step.role === 'admin' || step.status !== 'Pending' || !canAct(step, user)) continue;
+    step.status = 'Approved';
+    step.actedAt = now;
+    step.actedBy = normalize(user.username);
+    step.reason = 'Signed by creator on submit';
+    step.autoSigned = true;
+  }
+  return steps.filter(step => step.role !== 'admin').every(step => step.status === 'Approved') ? 'Approved' : 'Pending';
 }
 
 function canAct(step, user) {
@@ -129,7 +150,9 @@ const mapItems = items => (Array.isArray(items) ? items.map(item => ({
 // Creator may change a request before anyone has acted on it, or after it was rejected.
 function assertCreatorCanChange(doc, user, action) {
   if (String(doc.createdByUser) !== String(user._id)) fail(`Only the creator can ${action} this request`, 403);
-  const untouched = doc.status === 'Pending' && doc.approvalSteps.every(step => step.status === 'Pending');
+  // Steps the creator signed on submit do not count as approval having started.
+  const untouched = ['Pending', 'Approved'].includes(doc.status) &&
+    doc.approvalSteps.every(step => step.status === 'Pending' || step.autoSigned);
   if (!untouched && doc.status !== 'Rejected') {
     fail(`Request can only be ${action === 'edit' ? 'edited' : 'cancelled'} before approval starts or after rejection`, 409);
   }
@@ -139,7 +162,8 @@ function applyEdit(doc, user, body = {}) {
   assertCreatorCanChange(doc, user, 'edit');
   if (!EDITABLE_FIELDS.some(field => Object.hasOwn(body, field))) fail(`Provide at least one of: ${EDITABLE_FIELDS.join(', ')}`);
   if (Object.hasOwn(body, 'managerName')) {
-    if (typeof body.managerName !== 'string' || !body.managerName.trim()) fail('managerName is required');
+    const hasManagerStep = doc.approvalSteps.some(step => step.role === 'manager');
+    if (typeof body.managerName !== 'string' || (hasManagerStep && !body.managerName.trim())) fail('managerName is required');
     doc.managerName = body.managerName.trim();
   }
   for (const field of ['documentDate', 'purchaseReason', 'otherReason', 'assetCode', 'urgency', 'requiredDate']) {
@@ -158,8 +182,9 @@ function applyEdit(doc, user, body = {}) {
       step.actedAt = undefined;
       step.actedBy = undefined;
       step.reason = undefined;
+      step.autoSigned = undefined;
     }
-    doc.status = 'Pending';
+    doc.status = signCreatorSteps(doc.approvalSteps, user);
     doc.expectedDeliveryDate = undefined;
     doc.resubmittedAt = new Date();
   }
@@ -171,4 +196,4 @@ function applyCancel(doc, user) {
   doc.cancelledAt = new Date();
 }
 
-module.exports = { buildFlow, applyAction, applyEdit, applyCancel, mapItems, fullName, canAct, accessFilter };
+module.exports = { buildFlow, signCreatorSteps, applyAction, applyEdit, applyCancel, mapItems, fullName, canAct, accessFilter };

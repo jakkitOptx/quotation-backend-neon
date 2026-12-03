@@ -28,7 +28,7 @@ Reasons: `Lost` (สูญหาย), `Damaged` (ชำรุด), `OutOfStock` 
 At least one item with positive quantity and description is required. Unit price is optional; if supplied it must be nonnegative. `assetCode` is optional as indicated in the form.
 
 The server snapshots the authenticated creator's first/last name, position and department; client-supplied identity, status and approval steps are ignored.
-The frontend sends `managerName` as a display label using its existing department-specific mapping. An empty name returns 400. The backend does not look up this name or either fixed name in User records when creating a request. The creator must have a configured, nonempty QT `ApproveFlow` with valid approver usernames/emails and levels. NEONWORKS creation also requires the `natorn@neonworks.co.th` account to exist.
+The frontend sends `managerName` as a display label using its existing department-specific mapping. An empty name returns 400 when the flow has a supervisor (`manager`) step. The backend does not look up this name or either fixed name in User records when creating a request. The creator must have a configured, nonempty QT `ApproveFlow` with valid approver usernames/emails and levels. NEONWORKS creation also requires the `natorn@neonworks.co.th` account to exist.
 
 Approval order:
 
@@ -42,6 +42,12 @@ NEONWORKS (always three steps at most):
 1. `manager` (หัวหน้างาน): the QT step with the level just before `natorn@neonworks.co.th` in the creator's flow. If Natorn is not in the flow, the last (highest-level) QT step is used. If Natorn is the first step, this step is omitted. Other QT steps are not used.
 2. `approver`: always `natorn@neonworks.co.th`, bound to that account's `userId` (looked up by username when the request is created; 400 if the account does not exist). `level` is Natorn's QT level when he is in the flow.
 3. `admin`: Sureerat, bound by `userId` as described below.
+
+Example: level 4 team leads whose QT flow is Natorn (lv5) → lv6 get `approver` (Natorn) → `admin`; the lv6 step is not used.
+
+Creator self-sign (both companies): any `manager`/`approver` step assigned to the creator is set to `Approved` on create and on resubmit, with `actedBy` = creator, `actedAt` = submit time, `autoSigned: true` and `reason: "Signed by creator on submit"`. So when Natorn opens a request his step is already signed and it goes straight to admin (request `status` starts as `Approved`). The `admin` step is never self-signed. Self-signed steps do not count as approval having started, so the creator can still edit/cancel until someone else acts.
+
+`managerName` is required only when the flow has a `manager` step; otherwise it may be empty or omitted and is saved as `""` (print "-" on the PDF).
 
 `documentNo` is the running document number for the PDF, `SR-yyyy-###` (e.g. `SR-2026-001`). The server assigns it on create from an atomic counter (`documentcounters` collection, one row per year such as `SR-2026`); `yyyy` is the AD year of `documentDate` in Asia/Bangkok and the number restarts at 001 each year. It cannot be set by the client and does not change on edit, resubmit or cancel. Numbers are not reused, so a failed save after numbering or a cancelled request leaves a gap. Requests created before this field existed get numbers from `node scripts/backfillPurchaseRequestDocumentNo.js --apply` (dry run without `--apply`).
 
