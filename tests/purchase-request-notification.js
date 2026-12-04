@@ -134,3 +134,15 @@ test('email failure still keeps the bell notification', async t => {
   assert.equal(await service.notifySubmitted(makeDoc(), { username: 'creator@neonworks.co.th' }), 'manager@neonworks.co.th');
   assert.equal(sent.bell.length, 1);
 });
+
+test('a request Natorn signed on submit notifies the admin first', async t => {
+  const sent = mockChannels(t);
+  const doc = makeDoc();
+  doc.approvalSteps.splice(0, 1);
+  doc.approvalSteps[0].status = 'Approved';
+  doc.approvalSteps[0].autoSigned = true;
+  doc.status = 'Approved';
+  await service.notifySubmitted(doc, { username: 'natorn@neonworks.co.th' });
+  assert.equal(sent.bell[0].user, 'admin@neonworks.co.th');
+  assert.equal(sent.mail[0].to, 'admin@neonworks.co.th');
+});
