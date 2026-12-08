@@ -310,3 +310,71 @@ test('update and delete routes are wired to the controller', () => {
   assert.ok(routes.includes('delete /:id'));
   assert.ok(routes.includes('patch /:id/approval'));
 });
+
+test('level 4 lead whose flow starts at Natorn (lv5 -> lv6): Natorn then admin, managerName optional', async t => {
+  t.mock.method(ApproveFlow, 'findById', async () => ({ _id: id(), approvalHierarchy: [
+    { level: 6, approver: 'top@neonworks.co.th' }, { level: 5, approver: 'natorn@neonworks.co.th' },
+  ] }));
+  mockNeonAdminExists(t);
+  const lead = { _id: id(), username: 'lead@neonworks.co.th', company: 'NEONWORKS', flow: id() };
+  const flow = await buildFlow(lead, '');
+  assert.deepEqual(flow.approvalSteps.map(step => [step.role, step.status]), [['approver', 'Pending'], ['admin', 'Pending']]);
+  assert.equal(flow.status, 'Pending');
+  assert.equal(flow.managerName, '');
+  assert.ok(!flow.approvalSteps.some(step => step.approver === 'top@neonworks.co.th'));
+});
+
+test('Natorn opening a request signs his step on submit and goes straight to admin', async t => {
+  t.mock.method(ApproveFlow, 'findById', async () => ({ _id: id(), approvalHierarchy: [
+    { level: 5, approver: 'natorn@neonworks.co.th' }, { level: 6, approver: 'top@neonworks.co.th' },
+  ] }));
+  mockNeonAdminExists(t);
+  const natorn = { _id: natornId, username: 'natorn@neonworks.co.th', company: 'NEONWORKS', flow: id() };
+  const flow = await buildFlow(natorn, undefined);
+  assert.equal(flow.status, 'Approved');
+  const [natornStep, adminStep] = flow.approvalSteps;
+  assert.equal(natornStep.status, 'Approved');
+  assert.equal(natornStep.autoSigned, true);
+  assert.equal(natornStep.actedBy, 'natorn@neonworks.co.th');
+  assert.ok(natornStep.actedAt instanceof Date);
+  assert.equal(adminStep.status, 'Pending');
+
+  const doc = new PurchaseRequest({
+    createdByUser: natornId, preparedBy: 'Natorn', documentDate: new Date(), purchaseReason: 'Lost', urgency: 'High',
+    requiredDate: new Date(), items: [{ quantity: 1, description: 'Laptop' }], ...flow,
+  });
+  await doc.validate();
+  // Still editable/cancellable by Natorn until admin acts; admin completes it.
+  applyEdit(doc, natorn, { urgency: 'Low' });
+  assert.throws(() => applyAction(doc, natorn, { status: 'Approved' }), /current approver/);
+  applyAction(doc, { _id: neonAdminId }, { status: 'Completed' });
+  assert.equal(doc.status, 'Completed');
+});
+
+test('Natorn resubmitting after admin rejection signs again and returns to admin', async t => {
+  t.mock.method(ApproveFlow, 'findById', async () => ({ _id: id(), approvalHierarchy: [{ level: 5, approver: 'natorn@neonworks.co.th' }] }));
+  mockNeonAdminExists(t);
+  const natorn = { _id: natornId, username: 'natorn@neonworks.co.th', company: 'NEONWORKS', flow: id() };
+  const doc = new PurchaseRequest({
+    createdByUser: natornId, preparedBy: 'Natorn', documentDate: new Date(), purchaseReason: 'Lost', urgency: 'High',
+    requiredDate: new Date(), items: [{ quantity: 1, description: 'Laptop' }], ...(await buildFlow(natorn)),
+  });
+  applyAction(doc, { _id: neonAdminId }, { status: 'Rejected', reason: 'ขอใบเสนอราคา' });
+  applyEdit(doc, natorn, { assetCode: 'A-1' });
+  assert.equal(doc.status, 'Approved');
+  assert.equal(doc.approvalSteps[0].autoSigned, true);
+  assert.equal(doc.approvalSteps[1].status, 'Pending');
+  assert.equal(doc.rejectionHistory.length, 1);
+});
+
+test('admin step is never self-signed and a supervisor flow still needs managerName', async t => {
+  t.mock.method(ApproveFlow, 'findById', async () => ({ _id: id(), approvalHierarchy: [
+    { level: 4, approver: 'head@neonworks.co.th' }, { level: 5, approver: 'natorn@neonworks.co.th' },
+  ] }));
+  mockNeonAdminExists(t);
+  const admin = { _id: neonAdminId, username: 'admin@neonworks.co.th', company: 'NEONWORKS', flow: id() };
+  await assert.rejects(buildFlow(admin, ''), /managerName is required/);
+  const flow = await buildFlow(admin, 'Head');
+  assert.deepEqual(flow.approvalSteps.map(step => step.status), ['Pending', 'Pending', 'Pending']);
+  assert.equal(flow.status, 'Pending');
+});
